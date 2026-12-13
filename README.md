@@ -1,54 +1,94 @@
 # TV Watchlist API
 
-Browse a TV catalog, save shows to a private watchlist, and track viewing progress. Administrators can manage the catalog or upload a CSV for background processing. The API uses TypeScript, Express, PostgreSQL, Knex, and Zod.
+A REST API for browsing a TV show catalog and tracking shows in a private watchlist. Users can mark shows as `planned`, `watching`, or `completed`. Administrators can manage catalog entries and import shows from CSV files.
 
-## Run locally
+## Features
 
-Use Node.js 24 and PostgreSQL. Create separate development and test databases, then set their connection URLs in `.env` using `.env.example`.
+- Browse the catalog with exact genre filtering and cursor pagination.
+- Register, sign in, and sign out with 24-hour bearer sessions.
+- Save and update shows in a watchlist scoped to your account.
+- Create, update, and delete shows with an admin account.
+- Queue CSV imports and check the outcome, including duplicate names and invalid rows.
 
-```powershell
-Copy-Item .env.example .env
+## Tech stack
+
+| Area | Tools |
+| --- | --- |
+| API | Node.js 24, TypeScript, Express 5 |
+| Database | PostgreSQL, Knex migrations and queries |
+| Validation and API docs | Zod, OpenAPI, Swagger UI |
+| Testing and tooling | Vitest, Supertest, GitHub Actions, Docker Compose |
+
+## Clone and run
+
+Install Git and either Node.js 24 with a running PostgreSQL instance, or Docker with Compose.
+
+```sh
+git clone --branch codex/tv-watchlist-api https://github.com/akshatgupta010/telly-api.git
+cd telly-api
+```
+
+### Run with Node.js
+
+Copy `.env.example` to `.env` with `cp .env.example .env` on macOS or Linux, or `Copy-Item .env.example .env` in PowerShell. Create a PostgreSQL database and set `DATABASE_URL` in `.env` to its connection string. The example uses `tv_shows` on port `5432`.
+
+```sh
 npm ci --ignore-scripts
 npm run migrate
 npm run demo:catalog
 npm run dev
 ```
 
-Open [Swagger UI](http://localhost:3000/docs) for interactive requests. `demo:catalog` inserts missing sample shows by name. `npm run seed` replaces all catalog and watchlist rows and is intended for disposable databases. `npm test` uses `TEST_DATABASE_URL` and resets the catalog between cases.
+`npm run demo:catalog` is optional. It inserts sample shows and skips names already in the catalog. For CSV imports, run `npm run worker:dev` in a second terminal or set `RUN_IMPORT_WORKER=true` in `.env` before starting the API.
 
-For a production-style local run, use `npm run build` followed by `npm run start:prod`. Start the worker in another terminal with `npm run worker`, or set `RUN_IMPORT_WORKER=true` to run it in the same process. During development the separate worker command is `npm run worker:dev`.
-
-### Docker Compose
+### Run with Docker Compose
 
 ```sh
 docker compose up --build -d --wait
 docker compose exec api npm run demo:catalog
 ```
 
-Compose starts PostgreSQL, the API, and a dedicated import worker. Its database volume persists across restarts. The API is bound to `127.0.0.1:3000` on the host. The example database password is for local Compose use.
+Compose starts PostgreSQL, applies migrations, and runs the API and import worker. The sample catalog command is optional.
 
-## Demo walkthrough
+For either setup, open [Swagger UI](http://localhost:3000/docs) to try requests, or check [database readiness](http://localhost:3000/ready).
 
-1. Open `/docs` and try `GET /api/v1/shows?genre=Drama&limit=1`. The response is an array. Use the `Link` header to get the next page when present. Genre matches exactly, `limit` accepts 1–100, and `after` is the last show ID from the previous page. A request without those parameters returns the full catalog for compatibility.
-2. Register at `POST /api/v1/auth/register` and log in at `POST /api/v1/auth/login`. Paste the returned token into Swagger UI's **Authorize** dialog. Sessions expire after 24 hours and can be revoked by logging out.
-3. Use `PUT /api/v1/me/watchlist/{showId}` with `{"status":"planned"}`. Change it to `watching` or `completed`, list your entries, then delete one. Sign in as a second account to verify that it has a separate list.
-4. With an admin token, submit CSV data to `POST /api/v1/admin/imports` and follow the returned `Location` for job status. The worker accepts up to 500 data rows and the API accepts up to 128 KiB per upload.
+## API routes
 
-```csv
-name,channel,genre,rating,explicit
-The Good Place,NBC,Comedy,5,false
-"Better, Together",NBC,Comedy,4,false
+| Method | Path | Access | Purpose |
+| --- | --- | --- | --- |
+| `GET` | `/health` | Public | Check whether the HTTP process is running |
+| `GET` | `/ready` | Public | Check PostgreSQL connectivity |
+| `GET` | `/docs` | Public | Open Swagger UI |
+| `GET` | `/docs/openapi.json` | Public | Read the OpenAPI specification |
+| `POST` | `/api/v1/auth/register` | Public | Create a viewer account |
+| `POST` | `/api/v1/auth/login` | Public | Create a bearer session |
+| `POST` | `/api/v1/auth/logout` | Signed in | Revoke the current session |
+| `GET` | `/api/v1/shows` | Public | List shows with optional filtering and pagination |
+| `GET` | `/api/v1/shows/{id}` | Public | Get a show by ID |
+| `POST` | `/api/v1/shows` | Admin | Create a show |
+| `PUT` | `/api/v1/shows/{id}` | Admin | Update selected fields on a show |
+| `DELETE` | `/api/v1/shows/{id}` | Admin | Delete a show |
+| `GET` | `/api/v1/me/watchlist` | Signed in | List your watchlist, optionally filtered by `status` |
+| `PUT` | `/api/v1/me/watchlist/{showId}` | Signed in | Save a show or update its viewing status |
+| `DELETE` | `/api/v1/me/watchlist/{showId}` | Signed in | Remove a show from your watchlist |
+| `POST` | `/api/v1/admin/imports` | Admin | Queue a `text/csv` upload |
+| `GET` | `/api/v1/admin/imports/{id}` | Admin | Check the status and outcome of your import |
+
+- **Catalog.** Try `/api/v1/shows?genre=Drama&limit=10`. `genre` is case-sensitive and `limit` accepts 1–100. Follow the `Link` header using the `after` cursor when another page exists. Calling the list route without catalog parameters returns all shows.
+- **Authentication.** Send the token returned by login in `Authorization: Bearer <token>`, or enter it in Swagger UI under **Authorize**. To create a local admin, set `ADMIN_EMAIL` and `ADMIN_PASSWORD` in the environment and run `npm run admin:create`. With Compose, pass those host variables using `docker compose exec -e ADMIN_EMAIL -e ADMIN_PASSWORD api node dist/src/create-admin.js`. Use a new email and a password of at least 12 characters.
+- **Watchlist.** Send `{"status":"planned"}`, `{"status":"watching"}`, or `{"status":"completed"}` when saving a show.
+- **CSV imports.** Use the header `name,channel,genre,rating,explicit`. Follow the response's `Location` header to check the result. Uploads can contain up to 500 data rows and 128 KiB.
+
+## Architecture
+
+Requests enter Express routes in `src/routes/`. Middleware handles authentication and validation. Route handlers and catalog controllers call the models in `src/models/`, which access PostgreSQL through Knex. The import worker in `src/imports/` reads queued jobs from PostgreSQL and stores the results. Database migrations and sample data live in `db/`.
+
+## Tests
+
+Create a separate PostgreSQL database and set `TEST_DATABASE_URL` in `.env` before running the integration suite. The tests reset the catalog and watchlist data in the test database.
+
+```sh
+npm run typecheck
+npm run build
+npm test
 ```
-
-To create an admin, provide `ADMIN_EMAIL` and `ADMIN_PASSWORD` in the environment and run `npm run admin:create`. Choose a password of at least 12 characters and an email that has not registered. In Compose, run `docker compose exec -e ADMIN_EMAIL -e ADMIN_PASSWORD api node dist/src/create-admin.js` with those two variables set on the host. Catalog-changing routes and import routes require an admin session.
-
-## Backend decisions
-
-- **Private watchlists.** Each query takes the user ID from the authenticated session. The composite primary key `(user_id, show_id)` and PostgreSQL upsert keep concurrent saves to one item per user and show. Deleting a catalog show removes its watchlist entries through the foreign key.
-- **Durable imports.** A worker locks one queued job with `FOR UPDATE SKIP LOCKED`. Valid rows and the final outcome commit in one transaction. Existing show names are skipped and reported, and database failures can retry up to three times. Unreadable files fail as a job, while readable files report invalid records by record number. Only the submitting admin can read a job.
-- **Catalog index.** `npm run benchmark:catalog` creates a temporary 100,000-row synthetic catalog and runs `EXPLAIN (ANALYZE, BUFFERS)` before and after adding `(genre, id)`. One local run for `genre = 'Genre 42'`, `id > 20000`, and `LIMIT 21` measured 2.431 ms and 203 local blocks with the primary key, and 0.027 ms and 24 blocks with the composite index. These are warm-cache database measurements from a synthetic dataset. The same composite index is included in the catalog migration.
-- **Health and verification.** `/health` checks process liveness, while `/ready` checks PostgreSQL connectivity. GitHub Actions runs the type check, build, and PostgreSQL integration suite. The suite covers account isolation, expiration and logout, admin access, pagination, and duplicate-safe imports.
-
-## Deploy a demo
-
-The Render Blueprint builds the Docker image, provisions PostgreSQL, runs migrations and loads the sample catalog before startup, and enables the import worker in the web process. Connect a repository containing these files to a Render workspace and deploy the [Blueprint](render.yaml). Use `/docs` for the demo and `/ready` to check database connectivity. Keep credentials in the host's environment and use the host's HTTPS endpoint. The Blueprint selects a free database, which expires after 30 days. [Render Blueprint reference](https://render.com/docs/blueprint-spec) · [Free service limits](https://render.com/docs/free)
