@@ -1,228 +1,54 @@
-# Telly API
+# TV Watchlist API
 
-A RESTful API for managing a catalog of TV shows. Built with Node.js, Express, PostgreSQL, and Knex, with request validation powered by Zod.
+Browse a TV catalog, save shows to a private watchlist, and track viewing progress. Administrators can manage the catalog or upload a CSV for background processing. The API uses TypeScript, Express, PostgreSQL, Knex, and Zod.
 
-## Features
+## Run locally
 
-- List and retrieve TV shows
-- Create, update, and delete shows
-- Zod-based request validation
-- PostgreSQL migrations and seed data
-- Centralized error handling
-- Vitest and Supertest test coverage
+Use Node.js 24 and PostgreSQL. Create separate development and test databases, then set their connection URLs in `.env` using `.env.example`.
 
-## Tech Stack
-
-- [Node.js](https://nodejs.org/) with ES modules
-- [Express 5](https://expressjs.com/)
-- [PostgreSQL](https://www.postgresql.org/)
-- [Knex.js](https://knexjs.org/) for migrations and queries
-- [Zod](https://zod.dev/) for validation
-- [Vitest](https://vitest.dev/) and [Supertest](https://github.com/ladjs/supertest) for tests
-
-## Prerequisites
-
-- Node.js 18 or newer
-- npm
-- PostgreSQL
-
-## Installation
-
-```bash
-git clone https://github.com/akshatgupta010/telly-api.git
-cd telly-api
-npm install
-```
-
-## Environment Variables
-
-Copy the example environment file:
-
-```bash
-cp .env.example .env
-```
-
-Update `.env` with your PostgreSQL credentials:
-
-```dotenv
-PORT=3000
-DATABASE_URL=postgres://postgres:your_password@localhost:5432/tv_shows
-TEST_DATABASE_URL=postgres://postgres:your_password@localhost:5432/tv_shows_test
-```
-
-`DATABASE_URL` is used in development and production. `TEST_DATABASE_URL` is used when `NODE_ENV=test`.
-
-## Database Setup
-
-Create the development and test databases:
-
-```sql
-CREATE DATABASE tv_shows;
-CREATE DATABASE tv_shows_test;
-```
-
-Run migrations:
-
-```bash
+```powershell
+Copy-Item .env.example .env
+npm ci --ignore-scripts
 npm run migrate
-```
-
-Seed the development database:
-
-```bash
-npm run seed
-```
-
-## Running the API
-
-Development mode with Node.js watch:
-
-```bash
+npm run demo:catalog
 npm run dev
 ```
 
-Start normally:
+Open [Swagger UI](http://localhost:3000/docs) for interactive requests. `demo:catalog` inserts missing sample shows by name. `npm run seed` replaces all catalog and watchlist rows and is intended for disposable databases. `npm test` uses `TEST_DATABASE_URL` and resets the catalog between cases.
 
-```bash
-npm start
+For a production-style local run, use `npm run build` followed by `npm run start:prod`. Start the worker in another terminal with `npm run worker`, or set `RUN_IMPORT_WORKER=true` to run it in the same process. During development the separate worker command is `npm run worker:dev`.
+
+### Docker Compose
+
+```sh
+docker compose up --build -d --wait
+docker compose exec api npm run demo:catalog
 ```
 
-The API will be available at `http://localhost:3000` by default.
+Compose starts PostgreSQL, the API, and a dedicated import worker. Its database volume persists across restarts. The API is bound to `127.0.0.1:3000` on the host. The example database password is for local Compose use.
 
-## API Endpoints
+## Demo walkthrough
 
-Base URL: `http://localhost:3000/api/v1`
+1. Open `/docs` and try `GET /api/v1/shows?genre=Drama&limit=1`. The response is an array. Use the `Link` header to get the next page when present. Genre matches exactly, `limit` accepts 1–100, and `after` is the last show ID from the previous page. A request without those parameters returns the full catalog for compatibility.
+2. Register at `POST /api/v1/auth/register` and log in at `POST /api/v1/auth/login`. Paste the returned token into Swagger UI's **Authorize** dialog. Sessions expire after 24 hours and can be revoked by logging out.
+3. Use `PUT /api/v1/me/watchlist/{showId}` with `{"status":"planned"}`. Change it to `watching` or `completed`, list your entries, then delete one. Sign in as a second account to verify that it has a separate list.
+4. With an admin token, submit CSV data to `POST /api/v1/admin/imports` and follow the returned `Location` for job status. The worker accepts up to 500 data rows and the API accepts up to 128 KiB per upload.
 
-### Health Check
-
-```http
-GET /health
+```csv
+name,channel,genre,rating,explicit
+The Good Place,NBC,Comedy,5,false
+"Better, Together",NBC,Comedy,4,false
 ```
 
-Example response:
+To create an admin, provide `ADMIN_EMAIL` and `ADMIN_PASSWORD` in the environment and run `npm run admin:create`. Choose a password of at least 12 characters and an email that has not registered. In Compose, run `docker compose exec -e ADMIN_EMAIL -e ADMIN_PASSWORD api node dist/src/create-admin.js` with those two variables set on the host. Catalog-changing routes and import routes require an admin session.
 
-```json
-{
-  "status": "ok"
-}
-```
+## Backend decisions
 
-### TV Shows
+- **Private watchlists.** Each query takes the user ID from the authenticated session. The composite primary key `(user_id, show_id)` and PostgreSQL upsert keep concurrent saves to one item per user and show. Deleting a catalog show removes its watchlist entries through the foreign key.
+- **Durable imports.** A worker locks one queued job with `FOR UPDATE SKIP LOCKED`. Valid rows and the final outcome commit in one transaction. Existing show names are skipped and reported, and database failures can retry up to three times. Unreadable files fail as a job, while readable files report invalid records by record number. Only the submitting admin can read a job.
+- **Catalog index.** `npm run benchmark:catalog` creates a temporary 100,000-row synthetic catalog and runs `EXPLAIN (ANALYZE, BUFFERS)` before and after adding `(genre, id)`. One local run for `genre = 'Genre 42'`, `id > 20000`, and `LIMIT 21` measured 2.431 ms and 203 local blocks with the primary key, and 0.027 ms and 24 blocks with the composite index. These are warm-cache database measurements from a synthetic dataset. The same composite index is included in the catalog migration.
+- **Health and verification.** `/health` checks process liveness, while `/ready` checks PostgreSQL connectivity. GitHub Actions runs the type check, build, and PostgreSQL integration suite. The suite covers account isolation, expiration and logout, admin access, pagination, and duplicate-safe imports.
 
-| Method | Endpoint | Description |
-| --- | --- | --- |
-| `GET` | `/api/v1/shows` | Get all shows |
-| `GET` | `/api/v1/shows/:id` | Get a show by ID |
-| `POST` | `/api/v1/shows` | Create a show |
-| `PUT` | `/api/v1/shows/:id` | Update a show |
-| `DELETE` | `/api/v1/shows/:id` | Delete a show |
+## Deploy a demo
 
-### Show Object
-
-```json
-{
-  "id": 1,
-  "name": "Suits",
-  "channel": "USA Network",
-  "genre": "Drama",
-  "rating": 3,
-  "explicit": false
-}
-```
-
-### Create a Show
-
-```http
-POST /api/v1/shows
-Content-Type: application/json
-```
-
-```json
-{
-  "name": "Family Guy",
-  "channel": "Fox",
-  "genre": "Comedy",
-  "rating": 4,
-  "explicit": true
-}
-```
-
-Returns `201 Created`.
-
-### Update a Show
-
-```http
-PUT /api/v1/shows/1
-Content-Type: application/json
-```
-
-```json
-{
-  "rating": 4,
-  "explicit": true
-}
-```
-
-The `id` field cannot be included in update payloads.
-
-## Validation and Error Responses
-
-The API uses Zod schemas to validate request bodies.
-
-Examples:
-
-- `400` — invalid or non-numeric show ID
-- `404` — show not found
-- `409` — duplicate show name
-- `422` — invalid or incomplete request body
-
-Example validation error:
-
-```json
-{
-  "error": "Validation failed",
-  "details": []
-}
-```
-
-## Testing
-
-Make sure `TEST_DATABASE_URL` points to a dedicated test database, then run:
-
-```bash
-npm run test
-```
-
-Watch mode:
-
-```bash
-npm run test:watch
-```
-
-The test setup applies migrations and runs the seed before each test, keeping test data consistent.
-
-## Project Structure
-
-```text
-.
-├── db/
-│   ├── migrations/       # PostgreSQL table migrations
-│   ├── seeds/            # Seed data
-│   └── knex.js           # Knex database instance
-├── src/
-│   ├── controllers/      # HTTP request handlers
-│   ├── middleware/       # Validation and error middleware
-│   ├── models/           # Database operations
-│   ├── routes/           # Express routes
-│   ├── validators/       # Zod schemas
-│   ├── app.js            # Express application
-│   └── server.js         # Server entry point
-├── tests/                # Vitest and Supertest tests
-├── .env.example
-├── knexfile.js
-└── package.json
-```
-
-## License
-
-This project is licensed under the [MIT License](LICENSE).
+The Render Blueprint builds the Docker image, provisions PostgreSQL, runs migrations and loads the sample catalog before startup, and enables the import worker in the web process. Connect a repository containing these files to a Render workspace and deploy the [Blueprint](render.yaml). Use `/docs` for the demo and `/ready` to check database connectivity. Keep credentials in the host's environment and use the host's HTTPS endpoint. The Blueprint selects a free database, which expires after 30 days. [Render Blueprint reference](https://render.com/docs/blueprint-spec) · [Free service limits](https://render.com/docs/free)

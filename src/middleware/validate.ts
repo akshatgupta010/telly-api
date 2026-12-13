@@ -1,4 +1,8 @@
-export const validate = (schema) => (req, res, next) => {
+import { showIdSchema } from '../validators/show.schema.ts';
+import type { RequestHandler } from 'express';
+import type { ZodType } from 'zod';
+
+export const validate = (schema: ZodType): RequestHandler => (req, res, next) => {
     const result = schema.safeParse(req.body);
     if(!result.success) {
         return res.status(422).json({
@@ -13,11 +17,11 @@ export const validate = (schema) => (req, res, next) => {
     next();
 };
 
-export const parseId = (req, res, next) => {
-    const id = Number(req.params.id);
-    if(!Number.isInteger(id) || id < 1) {
+export const parseId: RequestHandler = (req, res, next) => {
+    const result = showIdSchema.safeParse(req.params.id);
+    if (!result.success) {
         return res.status(400).json({ error: 'Invalid id' });
     }
-    req.showId = id;
+    res.locals.showId = result.data;
     next();
-}
+};
