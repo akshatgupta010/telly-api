@@ -1,31 +1,48 @@
 {
   "name": "tv-shows-api",
   "version": "1.0.0",
-  "description": "",
-  "main": "index.js",
+  "description": "TV catalog and private watchlist API",
   "type": "module",
   "scripts": {
-    "start": "node src/server.js",
-    "dev": "node --watch src/server.js",
+    "start": "node src/server.ts",
+    "dev": "node --watch src/server.ts",
     "migrate": "knex migrate:latest",
     "migrate:test": "knex migrate:latest --env test",
     "seed": "knex seed:run",
     "test": "vitest run --no-file-parallelism",
-    "test:watch": "vitest --no-file-parallelism"
+    "test:watch": "vitest --no-file-parallelism",
+    "build": "tsc",
+    "typecheck": "tsc --noEmit",
+    "worker": "node dist/src/worker.js",
+    "worker:dev": "node src/worker.ts",
+    "admin:create": "node src/create-admin.ts",
+    "demo:catalog": "node db/load-demo-catalog.js",
+    "benchmark:catalog": "node db/benchmark-catalog.js",
+    "start:prod": "node dist/src/server.js"
   },
   "keywords": [],
   "author": "",
   "license": "ISC",
   "dependencies": {
+    "csv-parse": "^7.0.3",
     "dotenv": "^18.0.10",
     "express": "^5.3.0",
+    "express-rate-limit": "^8.7.6",
     "knex": "^3.3.0",
     "morgan": "^1.12.1",
     "pg": "^8.23.1",
+    "swagger-ui-dist": "^5.36.0",
     "zod": "^4.6.7"
   },
   "devDependencies": {
+    "@types/express": "^5.0.6",
+    "@types/morgan": "^1.9.10",
+    "@types/node": "^24.19.5",
     "supertest": "^7.3.2",
+    "typescript": "^5.9.3",
     "vitest": "^5.1.0"
+  },
+  "engines": {
+    "node": "^24.0.0"
   }
 }

@@ -1,0 +1,22 @@
+services:
+  - type: web
+    name: tv-watchlist-api
+    runtime: docker
+    plan: free
+    healthCheckPath: /ready
+    dockerCommand: sh -c 'npm run migrate && npm run demo:catalog && exec node dist/src/server.js'
+    envVars:
+      - key: RUN_IMPORT_WORKER
+        value: 'true'
+      - key: TRUST_PROXY_HOPS
+        value: '1'
+      - key: DATABASE_URL
+        fromDatabase:
+          name: tv-watchlist-db
+          property: connectionString
+
+databases:
+  - name: tv-watchlist-db
+    plan: free
+    postgresMajorVersion: '17'
+    ipAllowList: []
