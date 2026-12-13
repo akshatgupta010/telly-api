@@ -1,9 +1,24 @@
 import { z } from "zod";
 
+const showText = z.string().trim().min(1).refine(
+  (value) => Array.from(value).length <= 255,
+  "Must be at most 255 characters",
+);
+
+export const showIdSchema = z.string().regex(/^\d+$/).transform(Number)
+  .pipe(z.number().int().min(1).max(2_147_483_647));
+
+export const listShowsSchema = z.object({
+  genre: showText.optional(),
+  limit: z.string().regex(/^\d+$/).transform(Number)
+    .pipe(z.number().int().min(1).max(100)).optional(),
+  after: showIdSchema.optional(),
+});
+
 const shape = {
-  name: z.string().trim().min(1),
-  channel: z.string().trim().min(1),
-  genre: z.string().trim().min(1),
+  name: showText,
+  channel: showText,
+  genre: showText,
   rating: z.number().int().min(1).max(5),
   explicit: z.boolean(),
 };

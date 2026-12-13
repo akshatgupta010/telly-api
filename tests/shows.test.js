@@ -24,6 +24,26 @@ describe('GET /api/v1/shows', () => {
       name: 'Suits', channel: 'USA Network', genre: 'Drama', rating: 3, explicit: false,
     });
   });
+
+  it('filters by genre and links to the next page', async () => {
+    const first = await request(app).get('/api/v1/shows?genre=Drama&limit=1');
+    expect(first.status).toBe(200);
+    expect(first.body.map((show) => show.id)).toEqual([1]);
+    expect(first.links.next).toBe('/api/v1/shows?limit=1&after=1&genre=Drama');
+
+    const next = await request(app).get(first.links.next);
+    expect(next.status).toBe(200);
+    expect(next.body.map((show) => show.id)).toEqual([4]);
+    expect(next.headers.link).toBeUndefined();
+  });
+
+  it.each(['limit=101', 'limit=1&limit=2', 'after=2147483648', 'genre='])(
+    'rejects invalid list parameters (%s)',
+    async (query) => {
+      const res = await request(app).get(`/api/v1/shows?${query}`);
+      expect(res.status).toBe(400);
+    },
+  );
 });
 
 describe('GET /api/v1/shows/:id', () => {
@@ -40,6 +60,11 @@ describe('GET /api/v1/shows/:id', () => {
 
   it('returns 400 for a non-numeric id', async () => {
     const res = await request(app).get('/api/v1/shows/abc');
+    expect(res.status).toBe(400);
+  });
+
+  it.each(['0x1', '2147483648'])('rejects invalid decimal IDs (%s)', async (id) => {
+    const res = await request(app).get(`/api/v1/shows/${id}`);
     expect(res.status).toBe(400);
   });
 });
@@ -63,6 +88,12 @@ describe('POST /api/v1/shows', () => {
   it('returns 409 for a duplicate name', async () => {
     const res = await request(app).post('/api/v1/shows').send({ ...newShow, name: 'Suits' });
     expect(res.status).toBe(409);
+  });
+
+  it.each(['name', 'channel', 'genre'])('rejects oversized %s values', async (field) => {
+    const res = await request(app).post('/api/v1/shows').send({ ...newShow, [field]: 'a'.repeat(256) });
+    expect(res.status).toBe(422);
+    expect(res.body.details).toContainEqual(expect.objectContaining({ path: field }));
   });
 });
 

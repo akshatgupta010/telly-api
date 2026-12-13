@@ -1,3 +1,5 @@
+import { showIdSchema } from '../validators/show.schema.js';
+
 export const validate = (schema) => (req, res, next) => {
     const result = schema.safeParse(req.body);
     if(!result.success) {
@@ -14,10 +16,10 @@ export const validate = (schema) => (req, res, next) => {
 };
 
 export const parseId = (req, res, next) => {
-    const id = Number(req.params.id);
-    if(!Number.isInteger(id) || id < 1) {
+    const result = showIdSchema.safeParse(req.params.id);
+    if (!result.success) {
         return res.status(400).json({ error: 'Invalid id' });
     }
-    req.showId = id;
+    req.showId = result.data;
     next();
-}
+};

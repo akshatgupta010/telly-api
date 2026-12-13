@@ -1,7 +1,25 @@
 import * as Shows from "../models/shows.model.js";
+import { listShowsSchema } from "../validators/show.schema.js";
 
 export const list = async (req, res) => {
-  res.json(await Shows.getAll());
+  const result = listShowsSchema.safeParse(req.query);
+  if (!result.success) {
+    return res.status(400).json({ error: "Invalid show list query" });
+  }
+
+  const { genre, after, limit = 20 } = result.data;
+  if (Object.keys(result.data).length === 0) {
+    return res.json(await Shows.getAll());
+  }
+
+  const rows = await Shows.getAll({ genre, after, limit: limit + 1 });
+  const page = rows.slice(0, limit);
+  if (rows.length > limit) {
+    const params = new URLSearchParams({ limit, after: page.at(-1).id });
+    if (genre !== undefined) params.set("genre", genre);
+    res.links({ next: `${req.baseUrl}?${params}` });
+  }
+  res.json(page);
 };
 
 export const get = async (req, res) => {
