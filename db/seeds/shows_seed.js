@@ -5,6 +5,8 @@ export const sampleShows = [
         { name: 'Mad Men', channel: 'AMC', genre: 'Drama', rating: 3, explicit: false },
 ];
 
+export const ensureDemoCatalog = (knex) => knex('shows').insert(sampleShows).onConflict('name').ignore();
+
 export async function seed(knex) {
   await knex.transaction(async (trx) => {
     await trx.raw('TRUNCATE TABLE watchlist_items, shows RESTART IDENTITY');

@@ -16,4 +16,4 @@ COPY package*.json knexfile.js openapi.json ./
 COPY db ./db
 USER node
 EXPOSE 3000
-CMD ["node", "dist/src/server.js"]
+CMD ["node", "db/start-container.js"]
