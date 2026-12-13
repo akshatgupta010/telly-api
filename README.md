@@ -24,7 +24,7 @@ A REST API for browsing a TV show catalog and tracking shows in a private watchl
 Install Git and either Node.js 24 with a running PostgreSQL instance, or Docker with Compose.
 
 ```sh
-git clone --branch codex/tv-watchlist-api https://github.com/akshatgupta010/telly-api.git
+git clone --branch tv-watchlist-api https://github.com/akshatgupta010/telly-api.git
 cd telly-api
 ```
 
@@ -50,7 +50,7 @@ docker compose exec api npm run demo:catalog
 
 Compose starts PostgreSQL, applies migrations, and runs the API and import worker. The sample catalog command is optional.
 
-For either setup, open [Swagger UI](http://localhost:3000/docs) to try requests, or check [database readiness](http://localhost:3000/ready).
+For either setup, open http://localhost:3000/docs to try requests, or check database: http://localhost:3000/ready .
 
 ## API routes
 
